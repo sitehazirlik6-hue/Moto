@@ -1,0 +1,77 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Type check
+        run: npm run lint
+
+      - name: Build production app
+        run: npm run build
+
+      - name: Package downloadable ZIPs
+        run: |
+          mkdir -p release-assets
+          (cd dist && zip -r ../release-assets/apex-moto-pro-web.zip .)
+          zip -r release-assets/apex-moto-pro-source.zip . \
+            -x ".git/*" \
+            -x "node_modules/*" \
+            -x "dist/*" \
+            -x "release-assets/*"
+
+      - name: Upload Actions build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-moto-pro-build-${{ github.run_number }}
+          path: release-assets/*.zip
+          retention-days: 30
+
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            NAME="APEX MOTO PRO ${GITHUB_REF_NAME}"
+          else
+            TAG="build-${GITHUB_RUN_NUMBER}"
+            NAME="APEX MOTO PRO Build #${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
+          generate_release_notes: true
+          make_latest: 'true'
+          files: |
+            release-assets/apex-moto-pro-web.zip
+            release-assets/apex-moto-pro-source.zip
